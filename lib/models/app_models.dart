@@ -251,8 +251,6 @@ class NotificationItem {
         return '$actorHandle reposted your post';
       case 'mention':
         return '$actorHandle mentioned you in a comment';
-      case 'mention':
-        return '$actorHandle mentioned you in a comment';
       case 'verified':
         return 'Congratulations! Your Parley account is now Verified with the Blue Tick ✓';
       default:
