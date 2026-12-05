@@ -431,22 +431,38 @@ class _PostsScreenState extends State {
                                               onPressed: () => _deletePost(post),
                                             )
                                           else
-                                            IconButton(
-                                              tooltip: 'Report post',
-                                              icon: const Icon(Icons.flag_outlined, size: 18, color: Colors.grey),
-                                              onPressed: () async {
-                                                await supabase.from('reports').insert({
-                                                  'reporter_id': w.currentProfile.id,
-                                                  'target_user_id': post.userId,
-                                                  'post_id': post.id,
-                                                  'reason': 'Reported post from Common Room',
-                                                });
-                                                if (mounted) {
-                                                  ScaffoldMessenger.of(context).showSnackBar(
-                                                    const SnackBar(content: Text('Post reported for review.')),
-                                                  );
+                                            PopupMenuButton<String>(
+                                              icon: const Icon(Icons.more_vert, size: 18, color: Colors.grey),
+                                              onSelected: (val) async {
+                                                if (val == 'report') {
+                                                  await supabase.from('reports').insert({
+                                                    'reporter_id': w.currentProfile.id,
+                                                    'target_user_id': post.userId,
+                                                    'post_id': post.id,
+                                                    'reason': 'Reported post from Common Room',
+                                                  });
+                                                  if (mounted) {
+                                                    ScaffoldMessenger.of(context).showSnackBar(
+                                                      const SnackBar(content: Text('Post reported for review.')),
+                                                    );
+                                                  }
+                                                } else if (val == 'block' && post.userId.isNotEmpty) {
+                                                  await supabase.from('blocked_users').upsert({
+                                                    'blocker_id': w.currentProfile.id,
+                                                    'blocked_id': post.userId,
+                                                  });
+                                                  await w.onRefresh();
+                                                  if (mounted) {
+                                                    ScaffoldMessenger.of(context).showSnackBar(
+                                                      SnackBar(content: Text('Blocked ${post.authorHandle}.')),
+                                                    );
+                                                  }
                                                 }
                                               },
+                                              itemBuilder: (_) => const [
+                                                PopupMenuItem(value: 'report', child: Text('Report Post')),
+                                                PopupMenuItem(value: 'block', child: Text('Block User', style: TextStyle(color: Colors.red))),
+                                              ],
                                             ),
                                         ],
                                       ),

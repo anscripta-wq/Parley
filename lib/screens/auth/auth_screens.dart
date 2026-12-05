@@ -1,3 +1,4 @@
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -59,6 +60,10 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                 ),
               ),
               const SizedBox(height: 14),
+              TextButton(
+                onPressed: () => launchUrl(Uri.parse('https://anscripta-wq.github.io/Parley/privacy.html'), mode: LaunchMode.externalApplication),
+                child: const Text('Privacy Policy & Terms', style: TextStyle(fontSize: 12)),
+              ),
               SizedBox(
                 width: double.infinity,
                 height: 52,

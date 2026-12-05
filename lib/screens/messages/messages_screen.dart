@@ -111,6 +111,7 @@ class _MessagesScreenState extends State {
           built.add({
             'partner': partner,
             'lastMessage': isVoice ? 'Voice Note' : (entry.value['text'] ?? '').toString(),
+            'unread': entry.value['receiver_id'] == myId && (entry.value['is_read'] as bool? ?? false) == false,
           });
         }
       }
@@ -307,6 +308,7 @@ class _ChatScreenState extends State {
           )
           .order('created_at', ascending: true);
 
+      supabase.from('messages').update({'is_read': true}).eq('sender_id', otherId).eq('receiver_id', myId).eq('is_read', false).then((_) {});
       if (mounted) {
         setState(() {
           _messages = (rows as List).map((r) => ChatMessage.fromMap(r as Map)).toList();

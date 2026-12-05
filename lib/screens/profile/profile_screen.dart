@@ -1,3 +1,4 @@
+import 'package:url_launcher/url_launcher.dart';
 import '../notifications/notifications_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -292,6 +293,12 @@ class _UserProfileScreenState extends State {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24.0),
               child: Text(w.profile.bio, style: TextStyle(color: Theme.of(context).disabledColor, fontSize: 14, fontStyle: FontStyle.italic), textAlign: TextAlign.center),
+            ),
+            ListTile(
+              leading: Icon(Icons.privacy_tip_outlined, color: Theme.of(context).colorScheme.primary),
+              title: const Text('Privacy Policy & Support'),
+              trailing: const Icon(Icons.open_in_new, size: 18),
+              onTap: () => launchUrl(Uri.parse('https://anscripta-wq.github.io/Parley/privacy.html'), mode: LaunchMode.externalApplication),
             ),
             const SizedBox(height: 24),
             Padding(
