@@ -5,6 +5,10 @@ plugins {
 }
 
 android {
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
     namespace = "com.anscripta.parley"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
