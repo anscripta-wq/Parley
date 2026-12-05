@@ -111,3 +111,63 @@ String languageToIsoCode(String lang) {
   const m = {'Arabic': 'ar', 'Bengali': 'bn', 'Chinese (Mandarin)': 'zh-CN', 'Dutch': 'nl', 'Filipino': 'tl', 'French': 'fr', 'German': 'de', 'Greek': 'el', 'Gujarati': 'gu', 'Hebrew': 'iw', 'Hindi': 'hi', 'Indonesian': 'id', 'Italian': 'it', 'Japanese': 'ja', 'Korean': 'ko', 'Malay': 'ms', 'Marathi': 'mr', 'Nepali': 'ne', 'Persian': 'fa', 'Polish': 'pl', 'Portuguese': 'pt', 'Punjabi': 'pa', 'Russian': 'ru', 'Spanish': 'es', 'Swahili': 'sw', 'Swedish': 'sv', 'Tamil': 'ta', 'Telugu': 'te', 'Thai': 'th', 'Turkish': 'tr', 'Ukrainian': 'uk', 'Urdu': 'ur', 'Vietnamese': 'vi'};
   return m[lang] ?? 'en';
 }
+
+
+class NotificationItem {
+  final String id, userId, actorHandle, type;
+  final String? actorId, postId, previewText;
+  bool isRead;
+  final DateTime createdAt;
+
+  NotificationItem({
+    required this.id,
+    required this.userId,
+    required this.actorHandle,
+    required this.type,
+    this.actorId,
+    this.postId,
+    this.previewText,
+    this.isRead = false,
+    required this.createdAt,
+  });
+
+  factory NotificationItem.fromMap(Map map) {
+    final raw = (map['actor_handle'] ?? '@scholar').toString().trim();
+    return NotificationItem(
+      id: map['id'].toString(),
+      userId: (map['user_id'] ?? '').toString(),
+      actorHandle: raw.startsWith('@') ? raw : '@$raw',
+      type: (map['type'] ?? 'like').toString(),
+      actorId: map['actor_id']?.toString(),
+      postId: map['post_id']?.toString(),
+      previewText: map['preview_text']?.toString(),
+      isRead: (map['is_read'] as bool?) ?? false,
+      createdAt: DateTime.tryParse((map['created_at'] ?? '').toString())?.toLocal() ?? DateTime.now(),
+    );
+  }
+
+  String get summaryText {
+    switch (type) {
+      case 'like':
+        return '$actorHandle liked your post';
+      case 'comment':
+        return '$actorHandle commented on your post';
+      case 'follow':
+        return '$actorHandle started following you';
+      case 'message':
+        return '$actorHandle sent you a message';
+      case 'new_post':
+        return '$actorHandle shared a new post';
+      default:
+        return '$actorHandle interacted with you';
+    }
+  }
+
+  String get timeAgo {
+    final d = DateTime.now().difference(createdAt);
+    if (d.inMinutes == 0) return 'Just now';
+    if (d.inMinutes <= 59) return '${d.inMinutes}m ago';
+    if (d.inHours <= 23) return '${d.inHours}h ago';
+    return '${d.inDays}d ago';
+  }
+}

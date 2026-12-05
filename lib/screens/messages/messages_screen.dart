@@ -1,3 +1,4 @@
+import 'package:path_provider/path_provider.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
@@ -373,7 +374,7 @@ class _ChatScreenState extends State {
 
         final encoder = kIsWeb ? AudioEncoder.opus : AudioEncoder.aacLc;
         final ext = kIsWeb ? 'webm' : 'm4a';
-        final tempPath = kIsWeb ? '' : '/tmp/parley_voice_${DateTime.now().millisecondsSinceEpoch}.$ext';
+        final tempPath = kIsWeb ? '' : '${(await getTemporaryDirectory()).path}/parley_voice_${DateTime.now().millisecondsSinceEpoch}.$ext';
 
         await _audioRecorder.start(
           RecordConfig(encoder: encoder),

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../models/app_models.dart';
@@ -18,7 +19,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     try {
       await supabase.auth.signInWithOAuth(
         OAuthProvider.google,
-        redirectTo: 'https://anscripta-wq.github.io/Parley/',
+        redirectTo: kIsWeb ? 'https://anscripta-wq.github.io/Parley/' : 'io.supabase.parley://login-callback/',
       );
     } catch (e) {
       if (mounted) {

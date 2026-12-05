@@ -66,5 +66,24 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+        <key>NSMicrophoneUsageDescription</key>
+        <string>Parley needs microphone access for voice notes and live language practice calls.</string>
+        <key>NSCameraUsageDescription</key>
+        <string>Parley needs camera access for live video language practice sessions.</string>
+        <key>NSPhotoLibraryUsageDescription</key>
+        <string>Parley needs photo library access so you can choose a profile avatar.</string>
+        <key>CFBundleURLTypes</key>
+        <array>
+                <dict>
+                        <key>CFBundleTypeRole</key>
+                        <string>Editor</string>
+                        <key>CFBundleURLName</key>
+                        <string>io.supabase.parley</string>
+                        <key>CFBundleURLSchemes</key>
+                        <array>
+                                <string>io.supabase.parley</string>
+                        </array>
+                </dict>
+        </array>
 </dict>
 </plist>

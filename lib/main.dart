@@ -180,9 +180,39 @@ class _MainScreenState extends State {
   void initState() {
     super.initState();
     _profile = (widget as MainScreen).profile;
-    supabase.from('profiles').update({'last_active_date': DateTime.now().toUtc().toIso8601String().split('T').first}).eq('id', _profile.id).then((_) {});
+    _syncDailyStreak();
     _loadPosts();
     _subscribeRealtime();
+  }
+
+  Future<void> _syncDailyStreak() async {
+    try {
+      final nowUtc = DateTime.now().toUtc();
+      final today = nowUtc.toIso8601String().split('T').first;
+      final yesterday = nowUtc.subtract(const Duration(days: 1)).toIso8601String().split('T').first;
+      final row = await supabase.from('profiles').select('last_active_date, streak_count').eq('id', _profile.id).maybeSingle();
+      final lastDate = row?['last_active_date']?.toString();
+      int nextStreak = (row?['streak_count'] as int?) ?? _profile.streakCount;
+      if (lastDate != today) {
+        nextStreak = (lastDate == yesterday) ? nextStreak + 1 : 1;
+        await supabase.from('profiles').update({'last_active_date': today, 'streak_count': nextStreak}).eq('id', _profile.id);
+        if (mounted) {
+          setState(() {
+            _profile = UserProfile(
+              id: _profile.id,
+              handle: _profile.handle,
+              gender: _profile.gender,
+              country: _profile.country,
+              nativeLang: _profile.nativeLang,
+              learningLang: _profile.learningLang,
+              bio: _profile.bio,
+              avatarUrl: _profile.avatarUrl,
+              streakCount: nextStreak,
+            );
+          });
+        }
+      }
+    } catch (_) {}
   }
 
   @override

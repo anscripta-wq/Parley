@@ -1,3 +1,4 @@
+import '../notifications/notifications_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -36,6 +37,57 @@ class UserProfileScreen extends StatefulWidget {
 
 class _UserProfileScreenState extends State {
   bool _isUploadingAvatar = false;
+  int _followersCount = 0;
+  int _followingCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFollowStats();
+  }
+
+  Future<void> _loadFollowStats() async {
+    final w = widget as UserProfileScreen;
+    try {
+      final followers = await supabase.from('follows').select('follower_id').eq('following_id', w.profile.id);
+      final following = await supabase.from('follows').select('following_id').eq('follower_id', w.profile.id);
+      if (mounted) {
+        setState(() {
+          _followersCount = (followers as List).length;
+          _followingCount = (following as List).length;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _confirmDeleteAccount() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Account Permanently?'),
+        content: const Text(
+          'This will permanently delete your Parley profile, posts, messages, and followers. This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete Forever'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await supabase.rpc('delete_own_account');
+      await supabase.auth.signOut();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete account: $e')));
+      }
+    }
+  }
 
   Future _pickAndUploadAvatar() async {
     final w = widget as UserProfileScreen;
@@ -202,7 +254,7 @@ class _UserProfileScreenState extends State {
     return Scaffold(
       appBar: AppBar(
         title: const Text('My Profile'),
-        actions: [IconButton(icon: const Icon(Icons.edit), onPressed: _showEditProfileDialog)],
+        actions: [NotificationBellButton(currentProfile: w.profile), IconButton(icon: const Icon(Icons.edit), onPressed: _showEditProfileDialog)],
       ),
       body: SingleChildScrollView(
         child: Column(
@@ -225,6 +277,15 @@ class _UserProfileScreenState extends State {
             ),
             const SizedBox(height: 14),
             Text('${w.profile.handle} ${w.profile.countryFlag}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text('$_followersCount Followers', style: const TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(width: 20),
+                Text('$_followingCount Following', style: const TextStyle(fontWeight: FontWeight.bold)),
+              ],
+            ),
             const SizedBox(height: 4),
             Text('${w.profile.gender} • ${w.profile.country}', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
@@ -284,6 +345,11 @@ class _UserProfileScreenState extends State {
                   child: const Text('Log Out'),
                 ),
               ),
+            ),
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: _confirmDeleteAccount,
+              child: const Text('Delete Account Permanently', style: TextStyle(color: Colors.red, fontSize: 13)),
             ),
             const SizedBox(height: 30),
           ],
