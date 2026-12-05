@@ -1,4 +1,4 @@
-package com.example.parley
+package com.anscripta.parley
 
 import io.flutter.embedding.android.FlutterActivity
 
