@@ -26,7 +26,7 @@ void showSystemPopupNotification(String title, String body) {
       "  } else if (Notification.permission === 'default') {"
       "    Notification.requestPermission().then(function(p){ if (p === 'granted') new Notification('$t', { body: '$b', icon: 'icons/Icon-192.png' }); });"
       "  }"
-      "}"
+      "}",
     );
   } catch (_) {}
 }
