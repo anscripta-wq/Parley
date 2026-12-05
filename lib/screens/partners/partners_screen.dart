@@ -21,6 +21,7 @@ class _PartnersScreenState extends State {
   bool _isLoading = true;
   List<UserProfile> _partners = [];
   Set<String> _followingIds = {};
+  Set<String> _followerIds = {};
 
   @override
   void initState() {
@@ -37,18 +38,24 @@ class _PartnersScreenState extends State {
           .neq('id', w.currentProfile.id)
           .order('created_at', ascending: false);
 
-      List followRows = [];
+      List followingRows = [];
+      List followerRows = [];
       try {
-        followRows = await supabase
+        followingRows = await supabase
             .from('follows')
             .select('following_id')
             .eq('follower_id', w.currentProfile.id);
+        followerRows = await supabase
+            .from('follows')
+            .select('follower_id')
+            .eq('following_id', w.currentProfile.id);
       } catch (_) {}
 
       if (mounted) {
         setState(() {
           _partners = (rows as List).map((r) => UserProfile.fromMap(r as Map)).toList();
-          _followingIds = followRows.map((r) => (r as Map)['following_id'].toString()).toSet();
+          _followingIds = followingRows.map((r) => (r as Map)['following_id'].toString()).toSet();
+          _followerIds = followerRows.map((r) => (r as Map)['follower_id'].toString()).toSet();
           _isLoading = false;
         });
       }
@@ -79,6 +86,12 @@ class _PartnersScreenState extends State {
         await supabase.from('follows').upsert({
           'follower_id': w.currentProfile.id,
           'following_id': partner.id,
+        });
+        await supabase.from('notifications').insert({
+          'user_id': partner.id,
+          'actor_id': w.currentProfile.id,
+          'actor_handle': w.currentProfile.handle,
+          'type': 'follow',
         });
       }
     } catch (_) {}
@@ -151,13 +164,41 @@ class _PartnersScreenState extends State {
                         itemBuilder: (context, index) {
                           final partner = filtered[index];
                           final isFollowing = _followingIds.contains(partner.id);
+                          final isMutualPartner = isFollowing && _followerIds.contains(partner.id);
+
                           return Card(
                             margin: const EdgeInsets.only(bottom: 12),
                             child: ListTile(
                               leading: ParleyAvatar(profile: partner),
-                              title: Text(
-                                '${partner.handle} ${partner.countryFlag}',
-                                style: const TextStyle(fontWeight: FontWeight.bold),
+                              title: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      '${partner.handle} ${partner.countryFlag}',
+                                      style: const TextStyle(fontWeight: FontWeight.bold),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  VerifiedBadge(isVerified: partner.isVerified, size: 16),
+                                  if (isMutualPartner) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: Colors.teal.withValues(alpha: 0.15),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: const Text(
+                                        'Partner',
+                                        style: TextStyle(
+                                          color: Colors.teal,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                               subtitle: Text('${partner.country} • Speaks ${partner.nativeLang}'),
                               trailing: SizedBox(
@@ -211,13 +252,52 @@ class PartnerDetailScreen extends StatefulWidget {
 
 class _PartnerDetailScreenState extends State<PartnerDetailScreen> {
   bool _isFollowing = false;
+  bool _followsMe = false;
+  late bool _partnerIsVerified;
   int _followersCount = 0;
   int _followingCount = 0;
 
   @override
   void initState() {
     super.initState();
+    _partnerIsVerified = widget.partner.isVerified;
     _loadFollowStats();
+  }
+
+  Future<void> _adminToggleBlueTick() async {
+    final next = !_partnerIsVerified;
+    setState(() => _partnerIsVerified = next);
+    try {
+      await supabase
+          .from('profiles')
+          .update({'is_verified': next})
+          .eq('id', widget.partner.id);
+      if (next) {
+        SoundService.playMessageChime();
+        await supabase.from('notifications').insert({
+          'user_id': widget.partner.id,
+          'actor_id': widget.currentProfile.id,
+          'actor_handle': widget.currentProfile.handle,
+          'type': 'verified',
+          'preview_text': 'Your account has been verified with the official Parley Blue Tick!',
+        });
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              next
+                  ? 'Verified Blue Tick granted to ${widget.partner.handle}!'
+                  : 'Blue Tick removed from ${widget.partner.handle}.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Admin update failed: $e')));
+      }
+    }
   }
 
   Future<void> _loadFollowStats() async {
@@ -230,12 +310,14 @@ class _PartnerDetailScreenState extends State<PartnerDetailScreen> {
           .from('follows')
           .select('following_id')
           .eq('follower_id', widget.partner.id);
-      final list = followers as List;
+      final fList = followers as List;
+      final gList = following as List;
       if (mounted) {
         setState(() {
-          _followersCount = list.length;
-          _followingCount = (following as List).length;
-          _isFollowing = list.any((r) => (r as Map)['follower_id'] == widget.currentProfile.id);
+          _followersCount = fList.length;
+          _followingCount = gList.length;
+          _isFollowing = fList.any((r) => (r as Map)['follower_id'] == widget.currentProfile.id);
+          _followsMe = gList.any((r) => (r as Map)['following_id'] == widget.currentProfile.id);
         });
       }
     } catch (_) {}
@@ -254,6 +336,12 @@ class _PartnerDetailScreenState extends State<PartnerDetailScreen> {
           'follower_id': widget.currentProfile.id,
           'following_id': widget.partner.id,
         });
+        await supabase.from('notifications').insert({
+          'user_id': widget.partner.id,
+          'actor_id': widget.currentProfile.id,
+          'actor_handle': widget.currentProfile.handle,
+          'type': 'follow',
+        });
       } else {
         await supabase
             .from('follows')
@@ -267,6 +355,8 @@ class _PartnerDetailScreenState extends State<PartnerDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final partner = widget.partner;
+    final isMutualPartner = _isFollowing && _followsMe;
+
     return Scaffold(
       appBar: AppBar(
         title: Text(partner.handle),
@@ -305,7 +395,27 @@ class _PartnerDetailScreenState extends State<PartnerDetailScreen> {
           children: [
             ParleyAvatar(profile: partner, radius: 48),
             const SizedBox(height: 16),
-            Text(partner.handle, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(partner.handle, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                VerifiedBadge(isVerified: _partnerIsVerified, size: 22),
+                if (isMutualPartner) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.teal.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Text(
+                      'Partner',
+                      style: TextStyle(color: Colors.teal, fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ],
+            ),
             const SizedBox(height: 12),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -340,6 +450,40 @@ class _PartnerDetailScreenState extends State<PartnerDetailScreen> {
                 style: const TextStyle(fontSize: 16, fontStyle: FontStyle.italic),
               ),
             ),
+            if (widget.currentProfile.isAdmin) ...[
+              const SizedBox(height: 18),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1D9BF0).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFF1D9BF0).withValues(alpha: 0.35)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.verified, color: Color(0xFF1D9BF0)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _partnerIsVerified
+                            ? 'Admin Control: ${partner.handle} is Verified'
+                            : 'Admin Control: Award Blue Tick to ${partner.handle}',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _partnerIsVerified ? Colors.grey.shade700 : const Color(0xFF1D9BF0),
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: _adminToggleBlueTick,
+                      child: Text(_partnerIsVerified ? 'Revoke' : 'Grant Blue Tick'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const Spacer(),
             Row(
               children: [
@@ -354,7 +498,7 @@ class _PartnerDetailScreenState extends State<PartnerDetailScreen> {
                           )
                         : ElevatedButton.icon(
                             icon: const Icon(Icons.person_add),
-                            label: const Text('Follow'),
+                            label: Text(_followsMe ? 'Follow Back' : 'Follow'),
                             onPressed: _toggleFollow,
                           ),
                   ),

@@ -31,11 +31,32 @@ class _PostsScreenState extends State {
   String _postSearchQuery = '';
   bool _onlyFollowing = false;
   Set<String> _followingIds = {};
+  Set<String> _verifiedUserIds = {};
+  Set<String> _verifiedHandles = {};
 
   @override
   void initState() {
     super.initState();
     _loadFollowing();
+    _loadVerifiedUsers();
+  }
+
+  Future<void> _loadVerifiedUsers() async {
+    try {
+      final rows = await supabase
+          .from('profiles')
+          .select('id, handle')
+          .eq('is_verified', true);
+      if (mounted) {
+        setState(() {
+          _verifiedUserIds = (rows as List).map((r) => (r as Map)['id'].toString()).toSet();
+          _verifiedHandles = (rows as List).map((r) {
+            final h = ((r as Map)['handle'] ?? '').toString().trim().toLowerCase();
+            return h.startsWith('@') ? h : '@$h';
+          }).toSet();
+        });
+      }
+    } catch (_) {}
   }
 
   @override
@@ -119,6 +140,143 @@ class _PostsScreenState extends State {
         );
       }
     }
+  }
+
+  Future<void> _submitRepost({
+    required PostItem originalPost,
+    required String comment,
+  }) async {
+    final w = widget as PostsScreen;
+    final origAuthor = originalPost.isRepost
+        ? (originalPost.repostAuthorHandle ?? originalPost.authorHandle)
+        : originalPost.authorHandle;
+    final origContent = originalPost.isRepost
+        ? (originalPost.repostContent ?? originalPost.content)
+        : originalPost.content;
+    final origId = originalPost.repostOfId ?? originalPost.id;
+
+    try {
+      await supabase.from('posts').insert({
+        'user_id': w.currentProfile.id,
+        'author_handle': w.currentProfile.handle,
+        'content': comment.trim(),
+        'likes_count': 0,
+        'repost_of_id': origId,
+        'repost_author_handle': origAuthor,
+        'repost_content': origContent,
+      });
+
+      if (originalPost.userId.isNotEmpty && originalPost.userId != w.currentProfile.id) {
+        await supabase.from('notifications').insert({
+          'user_id': originalPost.userId,
+          'actor_id': w.currentProfile.id,
+          'actor_handle': w.currentProfile.handle,
+          'type': 'repost',
+          'post_id': origId,
+          'preview_text': comment.trim().isNotEmpty ? comment.trim() : origContent,
+        });
+      }
+
+      SoundService.playMessageChime();
+      await w.onRefresh();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Reposted $origAuthor to your feed!')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Repost failed: $e')),
+        );
+      }
+    }
+  }
+
+  void _openRepostSheet(PostItem post) {
+    final ctrl = TextEditingController();
+    final origAuthor = post.isRepost ? (post.repostAuthorHandle ?? post.authorHandle) : post.authorHandle;
+    final origContent = post.isRepost ? (post.repostContent ?? post.content) : post.content;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).cardColor,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Repost $origAuthor', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            Text(
+              'Share directly to your feed or add your own thought above it.',
+              style: TextStyle(fontSize: 12, color: Theme.of(ctx).disabledColor),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              maxLines: 3,
+              decoration: InputDecoration(
+                hintText: 'Add a comment or thought (optional)...',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(ctx).scaffoldBackgroundColor,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Theme.of(ctx).dividerColor),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(origAuthor, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  const SizedBox(height: 4),
+                  Text(
+                    origContent,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.repeat),
+                    label: const Text('Repost Now'),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _submitRepost(originalPost: post, comment: '');
+                    },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    icon: const Icon(Icons.edit_note),
+                    label: const Text('Repost with Note'),
+                    onPressed: () {
+                      final note = ctrl.text;
+                      Navigator.pop(ctx);
+                      _submitRepost(originalPost: post, comment: note);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future _toggleLike(PostItem post) async {
@@ -276,6 +434,7 @@ class _PostsScreenState extends State {
       builder: (context) => _CommentsSheet(
         post: post,
         currentProfile: w.currentProfile,
+        verifiedUserIds: _verifiedUserIds,
         onCommentAdded: () {
           setState(() {
             post.commentsCount += 1;
@@ -398,8 +557,22 @@ class _PostsScreenState extends State {
                                             child: Column(
                                               crossAxisAlignment: CrossAxisAlignment.start,
                                               children: [
-                                                Text(post.authorHandle,
-                                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                                Row(
+                                                  children: [
+                                                    Flexible(
+                                                      child: Text(
+                                                        post.authorHandle,
+                                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                                        overflow: TextOverflow.ellipsis,
+                                                      ),
+                                                    ),
+                                                    VerifiedBadge(
+                                                      isVerified: _verifiedUserIds.contains(post.userId) ||
+                                                          _verifiedHandles.contains(post.authorHandle.toLowerCase()),
+                                                      size: 16,
+                                                    ),
+                                                  ],
+                                                ),
                                                 Text(post.timeAgo,
                                                     style: TextStyle(color: Theme.of(context).disabledColor, fontSize: 12)),
                                               ],
@@ -466,11 +639,75 @@ class _PostsScreenState extends State {
                                             ),
                                         ],
                                       ),
-                                      const SizedBox(height: 12),
-                                      Text(
-                                        post.content,
-                                        style: const TextStyle(fontSize: 15, fontStyle: FontStyle.italic, height: 1.5),
-                                      ),
+                                      if (post.isRepost) ...[
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          children: [
+                                            Icon(Icons.repeat, size: 15, color: Theme.of(context).colorScheme.primary),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              '${post.authorHandle} reposted ${post.repostAuthorHandle ?? ''}',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.bold,
+                                                color: Theme.of(context).colorScheme.primary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                      if (post.content.isNotEmpty) ...[
+                                        const SizedBox(height: 10),
+                                        Text(
+                                          post.content,
+                                          style: const TextStyle(fontSize: 15, fontStyle: FontStyle.italic, height: 1.5),
+                                        ),
+                                      ],
+                                      if (post.isRepost && (post.repostContent ?? '').isNotEmpty) ...[
+                                        const SizedBox(height: 10),
+                                        Container(
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.all(12),
+                                          decoration: BoxDecoration(
+                                            color: Theme.of(context).scaffoldBackgroundColor,
+                                            borderRadius: BorderRadius.circular(12),
+                                            border: Border.all(
+                                              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.25),
+                                            ),
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  Flexible(
+                                                    child: Text(
+                                                      post.repostAuthorHandle ?? '@author',
+                                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                                      overflow: TextOverflow.ellipsis,
+                                                    ),
+                                                  ),
+                                                  VerifiedBadge(
+                                                    isVerified: _verifiedHandles.contains(
+                                                      (post.repostAuthorHandle ?? '').toLowerCase(),
+                                                    ),
+                                                    size: 14,
+                                                  ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                post.repostContent!,
+                                                style: const TextStyle(
+                                                  fontSize: 14,
+                                                  fontStyle: FontStyle.italic,
+                                                  height: 1.4,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
                                       const SizedBox(height: 12),
                                       Row(
                                         children: [
@@ -501,13 +738,19 @@ class _PostsScreenState extends State {
                                               ),
                                             ),
                                           ),
-                                          const SizedBox(width: 14),
+                                          const SizedBox(width: 8),
                                           TextButton.icon(
                                             onPressed: () => _openComments(post),
                                             icon: const Icon(Icons.chat_bubble_outline, size: 19),
                                             label: Text(
-                                              post.commentsCount == 0 ? 'Discuss' : '${post.commentsCount} Comments',
+                                              post.commentsCount == 0 ? 'Discuss' : '${post.commentsCount}',
                                             ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          TextButton.icon(
+                                            onPressed: () => _openRepostSheet(post),
+                                            icon: const Icon(Icons.repeat, size: 19),
+                                            label: const Text('Repost'),
                                           ),
                                         ],
                                       ),
@@ -541,11 +784,13 @@ class _PostsScreenState extends State {
 class _CommentsSheet extends StatefulWidget {
   final PostItem post;
   final UserProfile currentProfile;
+  final Set<String> verifiedUserIds;
   final VoidCallback onCommentAdded;
 
   const _CommentsSheet({
     required this.post,
     required this.currentProfile,
+    this.verifiedUserIds = const {},
     required this.onCommentAdded,
   });
 
@@ -556,6 +801,8 @@ class _CommentsSheet extends StatefulWidget {
 class _CommentsSheetState extends State {
   final TextEditingController _commentController = TextEditingController();
   List _comments = [];
+  List<UserProfile> _allUsers = [];
+  List<UserProfile> _mentionSuggestions = [];
   bool _isLoading = true;
   bool _isSending = false;
 
@@ -563,12 +810,90 @@ class _CommentsSheetState extends State {
   void initState() {
     super.initState();
     _loadComments();
+    _loadMentionableUsers();
+    _commentController.addListener(_onCommentTextChanged);
   }
 
   @override
   void dispose() {
+    _commentController.removeListener(_onCommentTextChanged);
     _commentController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadMentionableUsers() async {
+    final w = widget as _CommentsSheet;
+    try {
+      final rows = await supabase
+          .from('profiles')
+          .select()
+          .neq('id', w.currentProfile.id)
+          .limit(100);
+      if (mounted) {
+        setState(() {
+          _allUsers = (rows as List).map((r) => UserProfile.fromMap(r as Map)).toList();
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _onCommentTextChanged() {
+    final text = _commentController.text;
+    final cursor = _commentController.selection.baseOffset;
+    final prefix = (cursor >= 0 && cursor <= text.length) ? text.substring(0, cursor) : text;
+    final match = RegExp(r'(?:^|\s)@([a-zA-Z0-9_.]*)$').firstMatch(prefix);
+    if (match == null) {
+      if (_mentionSuggestions.isNotEmpty) setState(() => _mentionSuggestions = []);
+      return;
+    }
+    final query = (match.group(1) ?? '').toLowerCase();
+    final filtered = _allUsers.where((u) {
+      final clean = u.handle.replaceFirst('@', '').toLowerCase();
+      return query.isEmpty || clean.contains(query);
+    }).take(5).toList();
+    setState(() => _mentionSuggestions = filtered);
+  }
+
+  void _insertMention(UserProfile user) {
+    final text = _commentController.text;
+    final cursor = _commentController.selection.baseOffset;
+    final safeCursor = (cursor >= 0 && cursor <= text.length) ? cursor : text.length;
+    final before = text.substring(0, safeCursor);
+    final after = text.substring(safeCursor);
+    final replaced = before.replaceFirst(RegExp(r'@([a-zA-Z0-9_.]*)$'), '${user.handle} ');
+    _commentController.value = TextEditingValue(
+      text: replaced + after,
+      selection: TextSelection.collapsed(offset: replaced.length),
+    );
+    setState(() => _mentionSuggestions = []);
+  }
+
+  Widget _buildRichCommentText(BuildContext context, String content) {
+    final primary = Theme.of(context).colorScheme.primary;
+    final regex = RegExp(r'(@[a-zA-Z0-9_.]+)');
+    final spans = <InlineSpan>[];
+    int start = 0;
+    for (final m in regex.allMatches(content)) {
+      if (m.start > start) {
+        spans.add(TextSpan(text: content.substring(start, m.start)));
+      }
+      spans.add(
+        TextSpan(
+          text: m.group(0),
+          style: TextStyle(color: primary, fontWeight: FontWeight.bold),
+        ),
+      );
+      start = m.end;
+    }
+    if (start < content.length) {
+      spans.add(TextSpan(text: content.substring(start)));
+    }
+    return RichText(
+      text: TextSpan(
+        style: DefaultTextStyle.of(context).style.copyWith(fontSize: 14),
+        children: spans,
+      ),
+    );
   }
 
   Future _loadComments() async {
@@ -596,7 +921,10 @@ class _CommentsSheetState extends State {
     final text = _commentController.text.trim();
     if (text.isEmpty || _isSending) return;
 
-    setState(() => _isSending = true);
+    setState(() {
+      _isSending = true;
+      _mentionSuggestions = [];
+    });
     _commentController.clear();
 
     try {
@@ -606,6 +934,41 @@ class _CommentsSheetState extends State {
         'author_handle': w.currentProfile.handle,
         'content': text,
       });
+
+      final mentionedHandles = RegExp(r'@([a-zA-Z0-9_.]+)')
+          .allMatches(text)
+          .map((m) => '@${m.group(1)!.toLowerCase()}')
+          .toSet();
+
+      if (mentionedHandles.isNotEmpty) {
+        final notifiedUserIds = <String>{};
+        for (final u in _allUsers) {
+          if (mentionedHandles.contains(u.handle.toLowerCase()) &&
+              u.id != w.currentProfile.id &&
+              notifiedUserIds.add(u.id)) {
+            await supabase.from('notifications').insert({
+              'user_id': u.id,
+              'actor_id': w.currentProfile.id,
+              'actor_handle': w.currentProfile.handle,
+              'type': 'mention',
+              'post_id': w.post.id,
+              'preview_text': text,
+            });
+          }
+        }
+      }
+
+      if (w.post.userId.isNotEmpty && w.post.userId != w.currentProfile.id) {
+        await supabase.from('notifications').insert({
+          'user_id': w.post.userId,
+          'actor_id': w.currentProfile.id,
+          'actor_handle': w.currentProfile.handle,
+          'type': 'comment',
+          'post_id': w.post.id,
+          'preview_text': text,
+        });
+      }
+
       w.onCommentAdded();
       await _loadComments();
     } catch (e) {
@@ -671,13 +1034,17 @@ class _CommentsSheetState extends State {
                                           children: [
                                             Text(c.authorHandle,
                                                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                            VerifiedBadge(
+                                              isVerified: (widget as _CommentsSheet).verifiedUserIds.contains(c.userId),
+                                              size: 14,
+                                            ),
                                             const SizedBox(width: 8),
                                             Text(c.timeAgo,
                                                 style: TextStyle(fontSize: 11, color: Theme.of(context).disabledColor)),
                                           ],
                                         ),
                                         const SizedBox(height: 3),
-                                        Text(c.content, style: const TextStyle(fontSize: 14)),
+                                        _buildRichCommentText(context, c.content),
                                       ],
                                     ),
                                   ),
@@ -687,6 +1054,24 @@ class _CommentsSheetState extends State {
                           },
                         ),
             ),
+            if (_mentionSuggestions.isNotEmpty)
+              Container(
+                height: 46,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _mentionSuggestions.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (context, idx) {
+                    final u = _mentionSuggestions[idx];
+                    return ActionChip(
+                      avatar: ParleyAvatar(profile: u, radius: 11, showOnlineDot: false),
+                      label: Text(u.handle, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      onPressed: () => _insertMention(u),
+                    );
+                  },
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.all(12.0),
               child: Row(
@@ -696,7 +1081,7 @@ class _CommentsSheetState extends State {
                       controller: _commentController,
                       onSubmitted: (_) => _addComment(),
                       decoration: InputDecoration(
-                        hintText: 'Add a margin note...',
+                        hintText: 'Add a comment or type @ to mention...',
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
                         contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                       ),
@@ -774,6 +1159,143 @@ class _CreatePostSheetState extends State {
           const SizedBox(height: 16),
         ],
       ),
+    );
+  }
+}
+
+
+class PostDetailScreen extends StatefulWidget {
+  final UserProfile currentProfile;
+  final String postId;
+
+  const PostDetailScreen({
+    super.key,
+    required this.currentProfile,
+    required this.postId,
+  });
+
+  @override
+  State<PostDetailScreen> createState() => _PostDetailScreenState();
+}
+
+class _PostDetailScreenState extends State<PostDetailScreen> {
+  PostItem? _post;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPost();
+  }
+
+  Future<void> _loadPost() async {
+    try {
+      final row = await supabase.from('posts').select().eq('id', widget.postId).maybeSingle();
+      if (mounted) {
+        setState(() {
+          _post = row != null ? PostItem.fromMap(row) : null;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Post & Discussion')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _post == null
+              ? const Center(child: Text('This post is no longer available.'))
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  CircleAvatar(
+                                    backgroundColor: Theme.of(context).colorScheme.primary,
+                                    child: Text(_post!.initial, style: const TextStyle(color: Colors.white)),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(_post!.authorHandle, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                      Text(_post!.timeAgo, style: TextStyle(fontSize: 12, color: Theme.of(context).disabledColor)),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              if (_post!.isRepost) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  '${_post!.authorHandle} reposted ${_post!.repostAuthorHandle ?? ''}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: Theme.of(context).colorScheme.primary,
+                                  ),
+                                ),
+                              ],
+                              if (_post!.content.isNotEmpty) ...[
+                                const SizedBox(height: 12),
+                                Text(_post!.content, style: const TextStyle(fontSize: 15, fontStyle: FontStyle.italic, height: 1.5)),
+                              ],
+                              if (_post!.isRepost && (_post!.repostContent ?? '').isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context).scaffoldBackgroundColor,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: Theme.of(context).dividerColor),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(_post!.repostAuthorHandle ?? '@author', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                      const SizedBox(height: 4),
+                                      Text(_post!.repostContent!, style: const TextStyle(fontSize: 14, fontStyle: FontStyle.italic)),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 14),
+                              ElevatedButton.icon(
+                                icon: const Icon(Icons.chat_bubble_outline),
+                                label: const Text('Open Comments & Reply'),
+                                onPressed: () {
+                                  showModalBottomSheet(
+                                    context: context,
+                                    isScrollControlled: true,
+                                    backgroundColor: Theme.of(context).cardColor,
+                                    builder: (_) => _CommentsSheet(
+                                      post: _post!,
+                                      currentProfile: widget.currentProfile,
+                                      onCommentAdded: _loadPost,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
     );
   }
 }

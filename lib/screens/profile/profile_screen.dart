@@ -277,7 +277,13 @@ class _UserProfileScreenState extends State {
               ],
             ),
             const SizedBox(height: 14),
-            Text('${w.profile.handle} ${w.profile.countryFlag}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text('${w.profile.handle} ${w.profile.countryFlag}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                VerifiedBadge(isVerified: w.profile.isVerified, size: 22),
+              ],
+            ),
             const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -323,6 +329,20 @@ class _UserProfileScreenState extends State {
                       leading: Icon(Icons.local_fire_department, color: Colors.orange.shade600),
                       title: const Text('Reading Streak'),
                       trailing: Text('${w.profile.streakCount} day(s)', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.verified, color: Color(0xFF1D9BF0)),
+                      title: const Text('Blue Tick Verification'),
+                      subtitle: Text(
+                        w.profile.isVerified
+                            ? 'Verified Parley Scholar ✓'
+                            : '${w.profile.verifiedStreakDays} / 100 consecutive days (5 min/day)',
+                      ),
+                      trailing: Text(
+                        w.profile.isVerified ? 'Verified' : '${(w.profile.verifiedStreakDays).clamp(0, 100)}%',
+                        style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1D9BF0)),
+                      ),
                     ),
                   ],
                 ),
