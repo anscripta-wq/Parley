@@ -102354,15 +102354,14 @@ if(r<=0)return"Just now"
 if(r<60)return""+r+"m ago"
 return""+B.h.bu(s,36e8)+"h ago"}}
 A.mK.prototype={
-gSy(){var s=this,r=" mentioned you in a comment"
+gSy(){var s=this
 switch(s.d){case"like":return s.c+" liked your post"
 case"comment":return s.c+" commented on your post"
 case"follow":return s.c+" started following you"
 case"message":return s.c+" sent you a message"
 case"new_post":return s.c+" shared a new post"
 case"repost":return s.c+" reposted your post"
-case"mention":return s.c+r
-case"mention":return s.c+r
+case"mention":return s.c+" mentioned you in a comment"
 case"verified":return"Congratulations! Your Parley account is now Verified with the Blue Tick \u2713"
 default:return s.c+" interacted with you"}},
 gmu(){var s=new A.c8(Date.now(),0,!1).eG(this.x).a,r=B.h.bu(s,6e7)
